@@ -49,6 +49,7 @@ wait for `behind` to reach a few dozen blocks before trusting a whole-history se
 | `HISTORY_PORT`, `HISTORY_HOST` | where it listens (`4300`, `127.0.0.1`) |
 | `WORKERS` | blocks read at once during the walk (`16`) |
 | `START_BLOCK` | begin here, not at block 0: an index of recent history only. Asks from before it go to the node. |
+| `MAX_ANSWER_MB` | the longest answer sent (`256`). A longer one is refused with "ask for fewer blocks", as a node would. |
 
 Node 22.18 or newer. No packages to install.
 

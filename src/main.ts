@@ -11,6 +11,7 @@ import { type Progress, sync } from "./sync.ts";
  * HISTORY_PORT, HISTORY_HOST   where it listens (4300, 127.0.0.1)
  * WORKERS       blocks read at once during the walk (16)
  * START_BLOCK   begin here and not at block 0 (an index of recent history only: asks before it go to the node)
+ * MAX_ANSWER_MB the longest answer sent (256); a longer one is refused: "ask for fewer blocks"
  */
 const env = process.env;
 const rpc = new Rpc((env.RPC_URL ?? "").split(",").map(s => s.trim()).filter(Boolean));

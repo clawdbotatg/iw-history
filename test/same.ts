@@ -36,7 +36,9 @@ for (const p of picks) {
   for (let a = from; a <= to; a += 1000) direct.push(...(await piece(a, Math.min(a + 999, to))));
   const ms1 = Date.now() - t;
   t = Date.now();
-  const via: any[] = await ask(PROXY, "eth_getLogs", [{ fromBlock: hex(from), toBlock: hex(to), topics: p.topics }]);
+  // one ask for the whole range; if the proxy says the answer is too long to send, half the range, as a caller would
+  const half = async (a: number, b: number): Promise<any[]> => ask(PROXY, "eth_getLogs", [{ fromBlock: hex(a), toBlock: hex(b), topics: p.topics }]).catch(async e => (a === b || !/ask for fewer blocks/.test(e.message) ? Promise.reject(e) : [...(await half(a, (a + b) >> 1)), ...(await half(((a + b) >> 1) + 1, b))]));
+  const via: any[] = await half(from, to);
   const ms2 = Date.now() - t;
   slow += ms1;
   fast += ms2;

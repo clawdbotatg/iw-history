@@ -19,6 +19,7 @@ import { addressIn, type Progress } from "./sync.ts";
 const PIECE = 500; // the longest run of blocks asked of the node at once
 const BATCH = 40; // asks in one request
 const AT_ONCE = 6; // requests at once
+const LIMIT = Number(process.env.MAX_ANSWER_MB || 256) * 1e6; // the longest answer sent; past it the caller is told to ask for less
 
 type Filter = { fromBlock?: string; toBlock?: string; blockHash?: string; address?: unknown; topics?: unknown[] };
 
@@ -30,7 +31,7 @@ export function serve(store: Store, rpc: Rpc, port: number, host: string, progre
   };
 
   /** The logs in pieces, in block order (a busy address has more than fits in one piece of text). */
-  async function logs(f: Filter): Promise<unknown[][] | null> {
+  async function logs(f: Filter): Promise<string[][] | null> {
     if (!f || f.blockHash) return null;
     const who = (f.topics ?? []).slice(1).map(addressIn).filter((a): a is string => !!a);
     if (!who.length) return null;
@@ -67,20 +68,23 @@ export function serve(store: Store, rpc: Rpc, port: number, host: string, progre
         return [...(await split([a, mid])), ...(await split([mid + 1, b]))];
       }
     };
-    const out: unknown[][] = new Array(Math.ceil(ranges.length / BATCH));
-    let at = 0;
+    // kept as text, one piece for each run of blocks, never as one list: a busy address's logs over a long range
+    // are more than one text can hold, and as objects they are three times the size
+    const out: string[][] = new Array(Math.ceil(ranges.length / BATCH));
+    let at = 0, size = 0;
     await Promise.all(
       Array.from({ length: AT_ONCE }, async () => {
-        while (at < out.length) {
+        while (at < out.length && size <= LIMIT) {
           const i = at++;
           const group = ranges.slice(i * BATCH, (i + 1) * BATCH);
-          out[i] = await rpc.batch(group.map(ask)).then(
-            r => r.flat(),
-            async () => (await Promise.all(group.map(split))).flat(),
-          );
+          const got: unknown[][] = await rpc.batch(group.map(ask)).catch(() => Promise.all(group.map(split)));
+          out[i] = got.filter(l => l.length).map(l => JSON.stringify(l).slice(1, -1));
+          for (const t of out[i]) size += t.length;
         }
       }),
     );
+    // too long to send: said before a byte is sent, as a node says it, so the caller can ask for fewer blocks
+    if (size > LIMIT) throw Object.assign(new Error("too big"), { rpc: { code: -32005, message: `the answer is over ${LIMIT / 1e6} MB: ask for fewer blocks` } });
     return out;
   }
 
@@ -121,19 +125,30 @@ export function serve(store: Store, rpc: Rpc, port: number, host: string, progre
       const answers = list.map((q, i) => mine[i] ?? by.get(q.id) ?? { jsonrpc: "2.0", id: q.id, error: { code: -32000, message: "the node gave no answer" } });
       // written a piece at a time: every log an exchange's wallet was ever named in is too long for one text
       res.writeHead(200, { "content-type": "application/json", "access-control-allow-origin": "*", "access-control-allow-headers": "content-type" });
-      if (Array.isArray(body)) res.write("[");
-      answers.forEach((a, i) => {
-        if (i) res.write(",");
-        if (!a.pieces) return void res.write(JSON.stringify(a));
-        res.write(`{"jsonrpc":"2.0","id":${JSON.stringify(a.id ?? null)},"result":[`);
-        let any = false;
-        for (const p of a.pieces as unknown[][]) {
-          if (!p.length) continue;
-          res.write((any ? "," : "") + JSON.stringify(p).slice(1, -1));
-          any = true;
+      // no faster than the caller reads: a write the socket can't take yet is waited for
+      const write = async (s: string) => {
+        if (res.write(s)) return;
+        await new Promise<void>(done => {
+          const go = () => (res.off("drain", go), res.off("close", go), done());
+          res.on("drain", go).on("close", go);
+        });
+      };
+      if (Array.isArray(body)) await write("[");
+      for (const [i, a] of answers.entries()) {
+        if (i) await write(",");
+        if (!a.pieces) {
+          await write(JSON.stringify(a));
+          continue;
         }
-        res.write("]}");
-      });
+        await write(`{"jsonrpc":"2.0","id":${JSON.stringify(a.id ?? null)},"result":[`);
+        let any = false;
+        for (const group of a.pieces as string[][])
+          for (const t of group ?? []) {
+            await write((any ? "," : "") + t);
+            any = true;
+          }
+        await write("]}");
+      }
       res.end(Array.isArray(body) ? "]" : "");
     } catch (e: any) {
       console.error("an ask failed:", String(e?.message || e).slice(0, 300));

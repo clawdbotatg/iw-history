@@ -10,17 +10,13 @@ Written so another machine can pick it up. Nothing here is secret.
 - `test/same.ts`: "anything sent to one busy address" over those blocks came back the same as the node's own
   answer, log for log (176,144 logs): node 14 s, proxy 3 s.
 
-## Broken
-
-- `test/same.ts`, second ask ("one event from an address", topics `[event, address]`): the caller sees
-  "other side closed". Before a fix it was "Invalid string length" (an answer too big for one text), so the reply
-  is now written in pieces; with that, the connection still drops after about 130 MB has been sent. Look at what
-  the proxy prints (`an ask failed: …`) and at memory: the whole answer is held before the first byte is written.
-  Likely fix: write each batch as it arrives, in order, and don't hold them all.
+- `test/same.ts` passes on every pick (11 asks over 116,000 blocks, the biggest 1,629,901 logs): node 188 s in
+  all, proxy 36 s. An answer is kept as text, never as one list, and written no faster than the caller reads. One
+  over `MAX_ANSWER_MB` (256) is refused before a byte is sent: "ask for fewer blocks".
 
 ## Next, in order
 
-1. Fix the above. Make `test/same.ts` pass on every pick.
+1. Done (was: a very busy address dropped the connection).
 2. Run the whole chain on a machine with room: the index is likely 50 to 100 GB (measure it), about 17 hours.
    The node's own machine is the best place. `RPC_URL` takes several nodes with commas to share the walk; the
    first must be the archive node.
