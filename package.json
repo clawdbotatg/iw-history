@@ -1,0 +1,12 @@
+{
+  "name": "iw-history",
+  "version": "0.1.0",
+  "description": "An index by address for your own Ethereum node: 'every event that names this wallet' in a second, not an hour. A drop-in JSON-RPC proxy.",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "start": "node src/main.ts",
+    "test": "node test/segment.ts"
+  }
+}
